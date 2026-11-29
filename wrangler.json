@@ -1,7 +1,9 @@
 {
 	"name": "melody",
 	"compatibility_date": "2025-10-08",
-	"compatibility_flags": ["nodejs_compat"],
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
 	"main": "./dist/_worker.js/index.js",
 	"assets": {
 		"directory": "./dist",
@@ -11,11 +13,15 @@
 		"enabled": true
 	},
 	"upload_source_maps": true,
+	"routes": [
+		{ "pattern": "kcymc.org", "custom_domain": true },
+		{ "pattern": "www.kcymc.org", "custom_domain": true }
+	],
 	"d1_databases": [
 		{
 			"binding": "DB",
 			"database_name": "melody-db",
-			"database_id": "f0aa54e8-e5ea-4791-975a-ff235ec9f872",
+			"database_id": "a6d6e478-c18b-4014-8e75-2567406a0de9",
 			"migrations_dir": "migrations"
 		}
 	],
@@ -26,6 +32,6 @@
 		}
 	],
 	"vars": {
-		"TURNSTILE_SITE_KEY": "0x4AAAAAADsCJQGf71UUvbXG"
+		"TURNSTILE_SITE_KEY": "0x4AAAAAAGX7kD1ltys3cT9Q"
 	}
 }
