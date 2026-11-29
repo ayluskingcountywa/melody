@@ -107,6 +107,18 @@ import { SITE_TITLE, NAV_LINKS } from "../consts";
 	@media (max-width: 760px) {
 		.menu-toggle {
 			display: block;
+			flex-shrink: 0;
+		}
+		/* Long name: let the title shrink and wrap so the menu button stays on the same row. */
+		.site-title {
+			flex: 1 1 0;
+			min-width: 0;
+			font-size: clamp(1.02em, 4.6vw, 1.3em);
+			line-height: 1.15;
+			padding-left: 0;
+		}
+		.logo-mark {
+			flex-shrink: 0;
 		}
 		.internal-links {
 			flex-basis: 100%;
