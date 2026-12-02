@@ -159,7 +159,7 @@ const { results: allPerformers } = await db
 				</div>
 				<div class="field">
 					<label for="cover">Cover photo</label>
-					<input id="cover" name="cover" type="file" accept="image/*" data-crop="3/2" />
+					<input id="cover" name="cover" type="file" accept="image/*" data-crop="3/2" data-no-faces />
 				</div>
 				<div class="field">
 					<label for="performers">Performers</label>
@@ -173,6 +173,11 @@ const { results: allPerformers } = await db
 		</aside>
 	</div>
 </Admin>
+
+<script>
+	import { liveList } from "../../scripts/live-list";
+	liveList();
+</script>
 
 <style>
 	.layout {

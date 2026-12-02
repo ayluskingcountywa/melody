@@ -166,7 +166,10 @@ const nextSortOrder = performers.reduce((max: number, p: any) => Math.max(max, p
 </Admin>
 
 <script>
+	import { liveList } from "../../scripts/live-list";
 	import { makeSortable, saveOrder } from "../../scripts/sortable";
+
+	liveList();
 
 	// Performer order is saved as soon as a drag ends.
 	const list = document.querySelector<HTMLElement>("[data-reorder]");

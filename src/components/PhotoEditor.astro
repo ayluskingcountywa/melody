@@ -2,11 +2,11 @@
 // Edit-before-upload for admin image inputs: (1) crop, (2) cover senior
 // residents' faces with cartoon stickers (privacy policy). Add `data-crop` to
 // any <input type="file"> to enable it; the value is the default crop shape
-// ("3/2", "1/1", "free", ...). Add `data-no-faces` to skip step 2 (e.g. for
-// performer headshots, who aren't residents). Add `data-autosubmit` to submit the
+// ("3/2", "1/1", "free", ...). Add `data-no-faces` to skip step 2 (currently
+// set on every upload, so the sticker step is unused). Add `data-autosubmit` to submit the
 // input's form as soon as editing finishes. Everything happens in the browser and the
-// stickers are painted into the pixels, so the uploaded file never contains
-// the original faces. Server code is unchanged.
+// stickers are painted into the pixels, so a stickered file doesn't contain the
+// faces underneath. Server code is unchanged.
 ---
 
 <dialog class="photo-editor" aria-label="Edit photo">
@@ -627,20 +627,37 @@
 				return thumb;
 			}),
 		);
+		input.dispatchEvent(new CustomEvent("photo-edited"));
+	}
+
+	// GIFs become JPEGs (first frame); PNG/WebP keep their format.
+	function outputType(file: File): string {
+		return file.type === "image/png" || file.type === "image/webp" ? file.type : "image/jpeg";
+	}
+
+	function toFile(blob: Blob, originalName: string): File {
+		const ext = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" }[blob.type] ?? "jpg";
+		const name = originalName.replace(/\.[^.]+$/, "") + "." + ext;
+		return new File([blob], name, { type: blob.type, lastModified: Date.now() });
 	}
 
 	async function editPhoto(file: File, defaultRatio: string, coverFaces: boolean): Promise<File | null> {
 		const base = await cropStep(file, defaultRatio, !coverFaces);
 		if (!base) return null;
-		// GIFs become JPEGs (first frame); PNG/WebP keep their format.
-		const type = file.type === "image/png" || file.type === "image/webp" ? file.type : "image/jpeg";
+		const type = outputType(file);
 		const blob = coverFaces
 			? await facesStep(base, type)
 			: await new Promise<Blob | null>((r) => base.toBlob(r, type, 0.9));
-		if (!blob) return null;
-		const ext = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" }[blob.type] ?? "jpg";
-		const name = file.name.replace(/\.[^.]+$/, "") + "." + ext;
-		return new File([blob], name, { type: blob.type, lastModified: Date.now() });
+		return blob && toFile(blob, file.name);
+	}
+
+	// Put the edited files into the input (setting .files doesn't re-fire "change").
+	function applyFiles(input: HTMLInputElement, files: File[]) {
+		const dt = new DataTransfer();
+		files.forEach((f) => dt.items.add(f));
+		input.files = dt.files;
+		if ("autosubmit" in input.dataset) input.form!.requestSubmit();
+		else showPreviews(input, files);
 	}
 
 	document.querySelectorAll<HTMLInputElement>('input[type="file"][data-crop]').forEach((input) => {
@@ -668,48 +685,55 @@
 				result.push(edited);
 			}
 			if (dialog.open) dialog.close();
-			// Swap the selection for the edited files; setting .files doesn't re-fire "change".
-			const dt = new DataTransfer();
-			result.forEach((f) => dt.items.add(f));
-			input.files = dt.files;
-			if ("autosubmit" in input.dataset) input.form!.requestSubmit();
-			else showPreviews(input, result);
+			applyFiles(input, result);
 		});
 	});
 
-	// Re-edit an already-uploaded image's stickers (no crop step):
-	// <button data-edit-faces="<image url>" data-target="<file input id>">. The
-	// result goes into that input and its form is submitted.
-	document.querySelectorAll<HTMLButtonElement>("[data-edit-faces]").forEach((btn) => {
-		btn.addEventListener("click", async () => {
-			const input = document.getElementById(btn.dataset.target!) as HTMLInputElement;
-			btn.disabled = true;
-			try {
-				const res = await fetch(btn.dataset.editFaces!);
-				if (!res.ok) throw new Error(`Couldn't load the photo (${res.status}).`);
-				const src = await res.blob();
-				const bitmap = await createImageBitmap(src);
-				const base = fitCanvas(bitmap, bitmap.width, bitmap.height);
-				bitmap.close();
-				const type = src.type === "image/png" || src.type === "image/webp" ? src.type : "image/jpeg";
-				count.textContent = "";
-				dialog.showModal();
-				const pending = facesStep(base, type);
-				title.textContent = "Edit stickers";
-				const blob = await pending;
-				dialog.close();
-				if (!blob) return;
-				const ext = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" }[blob.type] ?? "jpg";
-				const dt = new DataTransfer();
-				dt.items.add(new File([blob], `photo.${ext}`, { type: blob.type, lastModified: Date.now() }));
-				input.files = dt.files;
-				input.form!.requestSubmit();
-			} catch (e) {
-				if (dialog.open) dialog.close();
-				alert(e instanceof Error ? e.message : "Couldn't edit this photo.");
-			} finally {
-				btn.disabled = false;
-			}
+	// Re-edit an already-uploaded image, either its crop or its stickers:
+	// <button data-edit-crop="<image url>" data-target="<file input id>">
+	// <button data-edit-faces="<image url>" data-target="<file input id>">
+	// The result goes into that input, whose form is submitted if it has
+	// `data-autosubmit`; otherwise a preview is shown until the user saves.
+	function wireReEdit(
+		attr: "editCrop" | "editFaces",
+		selector: string,
+		edit: (src: File, input: HTMLInputElement) => Promise<File | null>,
+	) {
+		document.querySelectorAll<HTMLButtonElement>(selector).forEach((btn) => {
+			btn.addEventListener("click", async () => {
+				const input = document.getElementById(btn.dataset.target!) as HTMLInputElement;
+				btn.disabled = true;
+				try {
+					const res = await fetch(btn.dataset[attr]!);
+					if (!res.ok) throw new Error(`Couldn't load the photo (${res.status}).`);
+					const blob = await res.blob();
+					count.textContent = "";
+					const edited = await edit(new File([blob], "photo", { type: blob.type }), input);
+					dialog.close();
+					if (edited) applyFiles(input, [edited]);
+				} catch (e) {
+					if (dialog.open) dialog.close();
+					alert(e instanceof Error ? e.message : "Couldn't edit this photo.");
+				} finally {
+					btn.disabled = false;
+				}
+			});
 		});
+	}
+
+	wireReEdit("editCrop", "[data-edit-crop]", (src, input) => {
+		dialog.showModal();
+		return editPhoto(src, input.dataset.crop || "free", false);
+	});
+
+	wireReEdit("editFaces", "[data-edit-faces]", async (src) => {
+		const bitmap = await createImageBitmap(src);
+		const base = fitCanvas(bitmap, bitmap.width, bitmap.height);
+		bitmap.close();
+		dialog.showModal();
+		const pending = facesStep(base, outputType(src));
+		title.textContent = "Edit stickers";
+		const blob = await pending;
+		return blob && toFile(blob, src.name);
 	});
 </script>

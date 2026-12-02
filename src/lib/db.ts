@@ -146,15 +146,35 @@ export function isPrelude(p: Pick<Performance, "event_date">): boolean {
 	return !!d && d <= PRELUDE_END;
 }
 
-export async function listPreludePerformances(db: D1Database): Promise<Performance[]> {
+export interface PreludePhoto {
+	performance_id: number;
+	photo_key: string;
+	caption: string | null;
+	event_date: string;
+	title: string;
+	venue: string | null;
+}
+
+// Every picture from the published Prelude performances, latest performance first;
+// within a performance, the cover and then its gallery in order.
+export async function listPreludePhotos(db: D1Database): Promise<PreludePhoto[]> {
 	const { results } = await db
 		.prepare(
-			`SELECT * FROM performances
-			 WHERE published = 1 AND event_date IS NOT NULL AND date(event_date) <= ?
-			 ORDER BY date(event_date) ASC`,
+			`SELECT x.performance_id, x.photo_key, x.caption, p.event_date, p.title, p.venue
+			 FROM performances p
+			 JOIN (
+			   SELECT id AS performance_id, cover_key AS photo_key, NULL AS caption,
+			          0 AS is_gallery, 0 AS sort_order, 0 AS photo_id
+			   FROM performances WHERE cover_key IS NOT NULL
+			   UNION ALL
+			   SELECT performance_id, photo_key, caption, 1, sort_order, id
+			   FROM performance_photos
+			 ) x ON x.performance_id = p.id
+			 WHERE p.published = 1 AND p.event_date IS NOT NULL AND date(p.event_date) <= ?
+			 ORDER BY date(p.event_date) DESC, p.id DESC, x.is_gallery, x.sort_order, x.photo_id`,
 		)
 		.bind(PRELUDE_END)
-		.all<Performance>();
+		.all<PreludePhoto>();
 	return results ?? [];
 }
 

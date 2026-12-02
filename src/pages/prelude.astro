@@ -1,14 +1,49 @@
 ---
 import Base from "../layouts/Base.astro";
-import CoverImage from "../components/CoverImage.astro";
-import { getDb, listPreludePerformances } from "../lib/db";
-import type { Performance } from "../lib/db";
+import Lightbox from "../components/Lightbox.astro";
+import { getDb, listPreludePhotos } from "../lib/db";
+import type { PreludePhoto } from "../lib/db";
 import { mediaUrl } from "../lib/media";
 
 export const prerender = false;
 
 const db = getDb(Astro.locals);
-const performances = await listPreludePerformances(db);
+const allPhotos = await listPreludePhotos(db);
+
+// "Make cover" copies a gallery photo, so the same picture can be stored twice.
+// Show it once, matching on R2's content hash (one list call per prefix).
+const etags = new Map<string, string>();
+try {
+	const bucket = Astro.locals.runtime.env.MEDIA;
+	const lists = await Promise.all(["performances/", "gallery/"].map((prefix) => bucket.list({ prefix })));
+	for (const { objects } of lists) for (const o of objects) etags.set(o.key, o.etag);
+} catch {
+	// Without the hashes the page still works; a cover may just appear twice.
+}
+const seen = new Set<string>();
+const photos = allPhotos.filter((p) => {
+	const id = etags.get(p.photo_key) ?? p.photo_key;
+	if (seen.has(id)) return false;
+	seen.add(id);
+	return true;
+});
+
+// One section per performance, keeping the latest-first order.
+const groups: PreludePhoto[][] = [];
+for (const photo of photos) {
+	const last = groups.at(-1);
+	if (last?.[0].performance_id === photo.performance_id) last.push(photo);
+	else groups.push([photo]);
+}
+
+// event_date is a plain YYYY-MM-DD, so format in UTC to avoid shifting a day.
+const fmtDate = (d: string) =>
+	new Date(d).toLocaleDateString("en-US", {
+		year: "numeric",
+		month: "long",
+		day: "numeric",
+		timeZone: "UTC",
+	});
 ---
 
 <Base wide title="The Prelude">
@@ -38,21 +73,35 @@ const performances = await listPreludePerformances(db);
 		</p>
 	</div>
 
-	<div class="grid">
-		{
-			performances.map((p: Performance) => (
-				<a class="card" href={`/prelude/${p.slug}`}>
-					<CoverImage src={mediaUrl(p.cover_key)} date={p.event_date} />
-					<div class="card-body">
-						<h3>{p.title}</h3>
-						<p class="muted">{[p.venue, p.location].filter(Boolean).join(", ")}</p>
-						{p.summary && <p>{p.summary}</p>}
+	{
+		groups.map((group) => {
+			const { title, venue, event_date } = group[0];
+			const date = fmtDate(event_date);
+			return (
+				<section class="performance">
+					<h2>{title}</h2>
+					<p class="muted">{[date, venue].filter(Boolean).join(" · ")}</p>
+					<div class="photos">
+						{group.map((photo) => (
+							<a
+								href={mediaUrl(photo.photo_key)}
+								data-lightbox
+								data-caption={[date, photo.caption].filter(Boolean).join(" · ")}
+							>
+								<img
+									src={mediaUrl(photo.photo_key)}
+									alt={photo.caption || `${title}, ${date}`}
+									loading="lazy"
+								/>
+							</a>
+						))}
 					</div>
-				</a>
-			))
-		}
-	</div>
-	{performances.length === 0 && <p class="muted">No performances yet.</p>}
+				</section>
+			);
+		})
+	}
+	{photos.length === 0 && <p class="muted">No photos yet.</p>}
+	<Lightbox />
 </Base>
 
 <style>
@@ -61,7 +110,40 @@ const performances = await listPreludePerformances(db);
 		max-width: 65ch;
 		margin-bottom: 2em;
 	}
-	.card-body h3 {
-		margin: 0.2em 0;
+	.performance {
+		margin-top: 2.5em;
+		padding: clamp(1em, 3vw, 1.8em);
+		background: var(--surface);
+		border: 1px solid rgb(var(--gray-light));
+		border-top: 5px solid var(--gold);
+		border-radius: var(--radius);
+		box-shadow: var(--shadow);
+	}
+	.performance h2 {
+		margin: 0;
+		font-size: 1.5em;
+	}
+	.performance p {
+		margin: 0.2em 0 1em;
+	}
+	.photos {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(min(240px, 45%), 1fr));
+		gap: 0.8em;
+	}
+	.photos a {
+		display: block;
+		border-radius: var(--radius-sm);
+		cursor: zoom-in;
+	}
+	.photos img {
+		display: block;
+		width: 100%;
+		aspect-ratio: 4 / 3;
+		object-fit: cover;
+		border-radius: var(--radius-sm);
+	}
+	.photos a:hover img {
+		opacity: 0.9;
 	}
 </style>
